@@ -1,0 +1,7 @@
+customtkinter
+pandas
+python-docx
+openpyxl
+keyring
+pyinstaller
+pillow

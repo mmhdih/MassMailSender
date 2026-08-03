@@ -1,0 +1,56 @@
+name: Build Windows Portable & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build portable executable
+        run: |
+          pyinstaller --onefile --windowed --noconfirm `
+            --name MassMailSender `
+            --icon assets/app_icon.ico `
+            --add-data "assets;assets" `
+            app.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MassMailSender-windows
+          path: dist/MassMailSender.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MassMailSender.exe
+          name: "Mass Mail Sender ${{ github.ref_name }}"
+          body: |
+            ## 📦 نسخه پرتابل ویندوز
+
+            فایل `MassMailSender.exe` را دانلود و مستقیماً اجرا کنید — نیازی به نصب پایتون یا هیچ وابستگی دیگری نیست.
+
+            برای توضیحات کامل قابلیت‌ها و نحوه استفاده به [README](https://github.com/${{ github.repository }}#readme) مراجعه کنید.
+          draft: false
+          prerelease: false

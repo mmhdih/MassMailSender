@@ -12,11 +12,21 @@ Mass Mail Sender
 - ذخیره/خواندن رمز عبور از طریق keyring (روی ویندوز: Windows Credential Manager)
 - استفاده خودکار از نام کاربری سیستم در صورت خالی بودن فیلد نام کاربری
 - حالت Dry Run برای شبیه‌سازی بدون ارسال واقعی
+
+اضافه‌شده در این نسخه:
+- فونت اختصاصی شبنم (بدون نیاز به نصب روی ویندوز)
+- پیش‌نمایش زنده‌ی فایل Word/Excel (تعداد گیرنده، خطاهای احتمالی)
+- دکمه‌ی تست اتصال SMTP بدون ارسال ایمیل واقعی
+- دانلود قالب آماده‌ی Word و Excel از داخل برنامه
+- به‌خاطرسپاری تنظیمات غیرحساس بین اجراهای مختلف
 """
 
 import os
 import sys
+import json
 import time
+import shutil
+import ctypes
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -38,11 +48,71 @@ APP_NAME = "Mass Mail Sender"
 APP_VERSION = "1.0.0"
 SERVICE_NAME = "email_sender_smtp_app"
 
+CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "MassMailSender")
+CONFIG_PATH = os.path.join(CONFIG_DIR, "settings.json")
+
 
 def resource_path(relative_path: str) -> str:
     """مسیر فایل‌های همراه برنامه را چه در حالت اجرای مستقیم و چه در exe ساخته‌شده با PyInstaller برمی‌گرداند."""
     base_path = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base_path, relative_path)
+
+
+# ---------------- فونت اختصاصی (شبنم) ----------------
+
+FONT_FAMILY = "Shabnam"
+_BUNDLED_FONT_FILES = ["Shabnam.ttf", "Shabnam-Medium.ttf", "Shabnam-Bold.ttf", "Shabnam-Light.ttf"]
+_loaded_font_paths = []
+
+
+def load_bundled_fonts():
+    """فونت شبنم را به‌صورت خصوصی (بدون نصب روی سیستم) برای این پردازش بار می‌کند (فقط ویندوز)."""
+    if sys.platform != "win32":
+        return
+    try:
+        gdi32 = ctypes.WinDLL("gdi32")
+    except Exception:
+        return
+    FR_PRIVATE = 0x10
+    for name in _BUNDLED_FONT_FILES:
+        path = resource_path(os.path.join("assets", "fonts", name))
+        if os.path.isfile(path):
+            try:
+                if gdi32.AddFontResourceExW(path, FR_PRIVATE, 0):
+                    _loaded_font_paths.append(path)
+            except Exception:
+                pass
+
+
+def unload_bundled_fonts():
+    if sys.platform != "win32" or not _loaded_font_paths:
+        return
+    try:
+        gdi32 = ctypes.WinDLL("gdi32")
+        FR_PRIVATE = 0x10
+        for path in _loaded_font_paths:
+            gdi32.RemoveFontResourceExW(path, FR_PRIVATE, 0)
+    except Exception:
+        pass
+
+
+# ---------------- تنظیمات غیرحساس (به‌خاطرسپاری بین اجراها) ----------------
+
+def load_settings() -> dict:
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_settings(data: dict):
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
 
 # ---------------- خواندن فایل‌ها ----------------
@@ -154,11 +224,10 @@ COLOR_TEXT = ("#1D1D1F", "#F5F5F7")
 COLOR_TEXT_MUTED = ("#6E6E73", "#98989D")
 COLOR_ACCENT = ("#007AFF", "#0A84FF")
 COLOR_ACCENT_HOVER = ("#0066D6", "#3AA0FF")
+COLOR_SUCCESS = ("#34C759", "#30D158")
 COLOR_DANGER = ("#FF3B30", "#FF453A")
 COLOR_DANGER_HOVER = ("#E0332A", "#FF6961")
 COLOR_LOG_BG = ("#FBFBFD", "#232325")
-
-FONT_FAMILY = "Segoe UI"
 
 
 class Card(ctk.CTkFrame):
@@ -178,13 +247,17 @@ class Card(ctk.CTkFrame):
         self.body.pack(fill="both", expand=True, padx=18, pady=(4, 16))
 
 
+MODE_LABELS = {1: "بدون اتچمنت", 2: "اتچمنت مشترک", 3: "اتچمنت اختصاصی"}
+MODE_VALUES = {v: k for k, v in MODE_LABELS.items()}
+
+
 class EmailSenderApp(ctk.CTk):
     def __init__(self):
         super().__init__(fg_color=COLOR_BG)
         ctk.set_appearance_mode("system")
 
         self.title(f"{APP_NAME} — ارسال ایمیل گروهی")
-        self.geometry("940x800")
+        self.geometry("940x860")
         self.minsize(820, 640)
 
         try:
@@ -192,27 +265,30 @@ class EmailSenderApp(ctk.CTk):
         except Exception:
             pass
 
+        settings = load_settings()
+
         # متغیرها
         self.docx_path = tk.StringVar()
         self.excel_path = tk.StringVar()
         self.subject = tk.StringVar()
-        self.mode = tk.IntVar(value=1)
+        self.mode = tk.IntVar(value=settings.get("mode", 1))
         self.global_attachment = tk.StringVar()
         self.attachments_dir = tk.StringVar()
         self.delay = tk.DoubleVar(value=0.0)
         self.dry_run = tk.BooleanVar(value=False)
 
-        # تنظیمات SMTP
-        self.smtp_server = tk.StringVar(value="mail.digikala.com")
-        self.smtp_port = tk.IntVar(value=587)
-        self.smtp_user = tk.StringVar()
+        # تنظیمات SMTP (بخشی از آن‌ها بین اجراها به خاطر سپرده می‌شود؛ رمز عبور هرگز)
+        self.smtp_server = tk.StringVar(value=settings.get("smtp_server", "mail.digikala.com"))
+        self.smtp_port = tk.IntVar(value=settings.get("smtp_port", 587))
+        self.smtp_user = tk.StringVar(value=settings.get("smtp_user", ""))
         self.smtp_pass = tk.StringVar()
-        self.save_cred = tk.BooleanVar(value=False)
-        self.use_system_username = tk.BooleanVar(value=True)
+        self.save_cred = tk.BooleanVar(value=settings.get("save_cred", False))
+        self.use_system_username = tk.BooleanVar(value=settings.get("use_system_username", True))
 
         self._is_sending = False
 
         self._build_ui()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ---------------- ساخت رابط کاربری ----------------
 
@@ -233,8 +309,31 @@ class EmailSenderApp(ctk.CTk):
         # کارت فایل‌ها
         files_card = Card(scroll, "📁 فایل‌های ورودی", "فایل متن ایمیل و لیست گیرنده‌ها")
         files_card.pack(fill="x", pady=(0, 14))
+
         self._file_picker(files_card.body, "فایل Word (.docx):", self.docx_path, filetypes=[("Word", "*.docx")])
+        self.docx_status = ctk.CTkLabel(files_card.body, text="", font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                                         anchor="e", justify="right", text_color=COLOR_TEXT_MUTED)
+        self.docx_status.pack(fill="x", pady=(0, 8))
+
         self._file_picker(files_card.body, "فایل Excel گیرنده‌ها:", self.excel_path, filetypes=[("Excel", "*.xlsx;*.xls")])
+        self.excel_status = ctk.CTkLabel(files_card.body, text="", font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                                          anchor="e", justify="right", text_color=COLOR_TEXT_MUTED)
+        self.excel_status.pack(fill="x", pady=(0, 8))
+
+        tmpl_row = ctk.CTkFrame(files_card.body, fg_color="transparent")
+        tmpl_row.pack(fill="x", pady=(0, 8))
+        ctk.CTkButton(tmpl_row, text="📊 دانلود قالب Excel", height=32, corner_radius=10,
+                      font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                      fg_color="transparent", border_width=1, border_color=COLOR_ACCENT,
+                      text_color=COLOR_ACCENT, hover_color=COLOR_BG,
+                      command=lambda: self._download_template(
+                          "recipients_template.xlsx", "قالب-گیرندگان.xlsx", [("Excel", "*.xlsx")])).pack(side="right")
+        ctk.CTkButton(tmpl_row, text="📄 دانلود قالب Word", height=32, corner_radius=10,
+                      font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                      fg_color="transparent", border_width=1, border_color=COLOR_ACCENT,
+                      text_color=COLOR_ACCENT, hover_color=COLOR_BG,
+                      command=lambda: self._download_template(
+                          "email_template.docx", "قالب-ایمیل.docx", [("Word", "*.docx")])).pack(side="right", padx=(0, 8))
 
         row = ctk.CTkFrame(files_card.body, fg_color="transparent")
         row.pack(fill="x", pady=(8, 0))
@@ -253,7 +352,7 @@ class EmailSenderApp(ctk.CTk):
             font=ctk.CTkFont(family=FONT_FAMILY, size=13),
             command=self._on_mode_change,
         )
-        self.mode_segment.set("بدون اتچمنت")
+        self.mode_segment.set(MODE_LABELS.get(self.mode.get(), "بدون اتچمنت"))
         self.mode_segment.pack(fill="x", pady=(0, 10))
 
         self.global_attachment_row = self._file_picker(
@@ -309,33 +408,56 @@ class EmailSenderApp(ctk.CTk):
 
         # دکمه‌های اکشن
         btns = ctk.CTkFrame(scroll, fg_color="transparent")
-        btns.pack(fill="x", pady=(0, 14))
+        btns.pack(fill="x", pady=(0, 10))
         self.send_btn = ctk.CTkButton(
             btns, text="🚀 شروع ارسال", height=42, corner_radius=12,
             font=ctk.CTkFont(family=FONT_FAMILY, size=14, weight="bold"),
             fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOVER,
             command=self.start_sending)
         self.send_btn.pack(side="right", padx=(10, 0))
+        self.test_btn = ctk.CTkButton(
+            btns, text="🔌 تست اتصال SMTP", height=42, corner_radius=12,
+            font=ctk.CTkFont(family=FONT_FAMILY, size=13),
+            fg_color="transparent", border_width=1, border_color=COLOR_ACCENT,
+            text_color=COLOR_ACCENT, hover_color=COLOR_BG,
+            command=self.test_connection)
+        self.test_btn.pack(side="right", padx=(10, 0))
         ctk.CTkButton(
             btns, text="خروج", height=42, corner_radius=12, width=100,
             font=ctk.CTkFont(family=FONT_FAMILY, size=14),
             fg_color="transparent", border_width=1, border_color=COLOR_CARD_BORDER,
             text_color=COLOR_TEXT, hover_color=COLOR_BG,
-            command=self.destroy).pack(side="left")
+            command=self._on_close).pack(side="left")
 
-        self.progress = ctk.CTkProgressBar(scroll, height=8, corner_radius=6,
+        progress_row = ctk.CTkFrame(scroll, fg_color="transparent")
+        progress_row.pack(fill="x", pady=(0, 14))
+        self.progress = ctk.CTkProgressBar(progress_row, height=8, corner_radius=6,
                                             progress_color=COLOR_ACCENT)
         self.progress.set(0)
-        self.progress.pack(fill="x", pady=(0, 14))
+        self.progress.pack(fill="x")
+        self.progress_label = ctk.CTkLabel(progress_row, text="", font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                                            text_color=COLOR_TEXT_MUTED, anchor="e", justify="right")
+        self.progress_label.pack(fill="x", pady=(4, 0))
 
         # کارت گزارش
         log_card = Card(scroll, "📋 گزارش ارسال")
         log_card.pack(fill="both", expand=True)
+        log_header_row = ctk.CTkFrame(log_card.body, fg_color="transparent")
+        log_header_row.pack(fill="x", pady=(0, 8))
+        ctk.CTkButton(log_header_row, text="پاک کردن گزارش", width=120, height=28, corner_radius=8,
+                      font=ctk.CTkFont(family=FONT_FAMILY, size=12),
+                      fg_color="transparent", border_width=1, border_color=COLOR_CARD_BORDER,
+                      text_color=COLOR_TEXT_MUTED, hover_color=COLOR_BG,
+                      command=self.clear_log).pack(side="left")
         self.log = ctk.CTkTextbox(log_card.body, height=220, corner_radius=10,
-                                   fg_color=COLOR_LOG_BG, font=ctk.CTkFont(family="Consolas", size=12))
+                                   fg_color=COLOR_LOG_BG, font=ctk.CTkFont(family=FONT_FAMILY, size=12))
         self.log.pack(fill="both", expand=True)
 
         self._on_mode_change(self.mode_segment.get())
+
+        # پیش‌نمایش زنده فایل‌ها بعد از انتخاب
+        self.docx_path.trace_add("write", lambda *args: self._update_docx_preview())
+        self.excel_path.trace_add("write", lambda *args: self._update_excel_preview())
 
     def _switch(self, parent, text, variable):
         sw = ctk.CTkSwitch(parent, text=text, variable=variable,
@@ -348,6 +470,7 @@ class EmailSenderApp(ctk.CTk):
     def _file_picker(self, parent, label, var, filetypes, pack_now=True):
         row = ctk.CTkFrame(parent, fg_color="transparent")
         ctk.CTkButton(row, text="انتخاب...", width=90, height=34, corner_radius=10,
+                      font=ctk.CTkFont(family=FONT_FAMILY, size=13),
                       fg_color="transparent", border_width=1, border_color=COLOR_CARD_BORDER,
                       text_color=COLOR_TEXT, hover_color=COLOR_BG,
                       command=lambda: self._choose_file(var, filetypes)).pack(side="left")
@@ -362,6 +485,7 @@ class EmailSenderApp(ctk.CTk):
     def _dir_picker(self, parent, label, var, pack_now=True):
         row = ctk.CTkFrame(parent, fg_color="transparent")
         ctk.CTkButton(row, text="انتخاب...", width=90, height=34, corner_radius=10,
+                      font=ctk.CTkFont(family=FONT_FAMILY, size=13),
                       fg_color="transparent", border_width=1, border_color=COLOR_CARD_BORDER,
                       text_color=COLOR_TEXT, hover_color=COLOR_BG,
                       command=lambda: self._choose_dir(var)).pack(side="left")
@@ -383,9 +507,53 @@ class EmailSenderApp(ctk.CTk):
         if path:
             var.set(path)
 
+    def _download_template(self, resource_name, default_name, filetypes):
+        src = resource_path(os.path.join("assets", "templates", resource_name))
+        if not os.path.isfile(src):
+            messagebox.showerror("خطا", "فایل قالب در کنار برنامه پیدا نشد.")
+            return
+        dest = filedialog.asksaveasfilename(
+            title="ذخیره قالب", initialfile=default_name,
+            defaultextension=os.path.splitext(default_name)[1], filetypes=filetypes)
+        if not dest:
+            return
+        try:
+            shutil.copyfile(src, dest)
+            messagebox.showinfo("ذخیره شد", f"قالب با موفقیت ذخیره شد:\n{dest}")
+        except Exception as e:
+            messagebox.showerror("خطا", f"ذخیره قالب ناموفق بود: {e}")
+
+    def _update_docx_preview(self):
+        path = self.docx_path.get()
+        if not path:
+            self.docx_status.configure(text="")
+            return
+        if not os.path.isfile(path):
+            self.docx_status.configure(text="⚠️ فایل پیدا نشد", text_color=COLOR_DANGER)
+            return
+        try:
+            body = read_docx_body(path)
+            preview = body.replace("\n", " ")[:60]
+            self.docx_status.configure(text=f"✅ متن ایمیل آماده است: «{preview}…»", text_color=COLOR_SUCCESS)
+        except Exception as e:
+            self.docx_status.configure(text=f"⚠️ {e}", text_color=COLOR_DANGER)
+
+    def _update_excel_preview(self):
+        path = self.excel_path.get()
+        if not path:
+            self.excel_status.configure(text="")
+            return
+        if not os.path.isfile(path):
+            self.excel_status.configure(text="⚠️ فایل پیدا نشد", text_color=COLOR_DANGER)
+            return
+        try:
+            df = load_recipients(path)
+            self.excel_status.configure(text=f"✅ {len(df)} گیرنده شناسایی شد", text_color=COLOR_SUCCESS)
+        except Exception as e:
+            self.excel_status.configure(text=f"⚠️ {e}", text_color=COLOR_DANGER)
+
     def _on_mode_change(self, selected_value):
-        mode_map = {"بدون اتچمنت": 1, "اتچمنت مشترک": 2, "اتچمنت اختصاصی": 3}
-        self.mode.set(mode_map.get(selected_value, 1))
+        self.mode.set(MODE_VALUES.get(selected_value, 1))
         self.global_attachment_row.pack_forget()
         self.attachments_dir_row.pack_forget()
         if self.mode.get() == 2:
@@ -398,8 +566,33 @@ class EmailSenderApp(ctk.CTk):
         self.log.see("end")
         self.update_idletasks()
 
-    def set_progress(self, fraction):
+    def clear_log(self):
+        self.log.delete("1.0", "end")
+
+    def set_progress(self, done, total):
+        fraction = (done / total) if total else 0.0
         self.progress.set(max(0.0, min(1.0, fraction)))
+        self.progress_label.configure(text=f"{done} / {total} ارسال شد" if total else "")
+
+    def _lookup_credentials(self):
+        """نام کاربری/رمز را از فیلدها، نام‌کاربری سیستم و Credential Manager تعیین می‌کند (بدون ارسال خطا)."""
+        username = self.smtp_user.get().strip()
+        info_lines = []
+        if not username and self.use_system_username.get():
+            try:
+                username = os.getlogin()
+                info_lines.append(f"نام کاربری سیستم استفاده شد: {username}")
+            except Exception:
+                username = ""
+
+        saved_pass = get_saved_password(username) if username else None
+        if saved_pass:
+            password = saved_pass
+            info_lines.append("رمز از Windows Credential Manager خوانده شد.")
+        else:
+            password = self.smtp_pass.get().strip()
+
+        return username, password, saved_pass, info_lines
 
     def validate_inputs(self):
         if not self.docx_path.get():
@@ -428,6 +621,44 @@ class EmailSenderApp(ctk.CTk):
             return "برای ذخیره رمز باید کتابخانه keyring نصب باشد (pip install keyring)."
         return ""
 
+    def test_connection(self):
+        if self._is_sending:
+            return
+        server_host = self.smtp_server.get().strip()
+        try:
+            server_port = int(self.smtp_port.get())
+        except Exception:
+            messagebox.showerror("خطا", "پورت SMTP نامعتبر است.")
+            return
+        username, password, _, info_lines = self._lookup_credentials()
+        if not username:
+            messagebox.showerror("خطا", "نام کاربری SMTP در دسترس نیست.")
+            return
+        if not password:
+            messagebox.showerror("خطا", "رمز SMTP در دسترس نیست. آن را وارد کنید یا رمز ذخیره‌شده‌ای داشته باشید.")
+            return
+        for line in info_lines:
+            self.log_line(line)
+        self.test_btn.configure(state="disabled", text="در حال بررسی...")
+        threading.Thread(target=self._test_connection_worker,
+                          args=(server_host, server_port, username, password), daemon=True).start()
+
+    def _test_connection_worker(self, server_host, server_port, username, password):
+        try:
+            context = ssl.create_default_context()
+            with smtplib.SMTP(server_host, server_port, timeout=15) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(username, password)
+            self.after(0, lambda: self.log_line(f"✅ اتصال به {server_host}:{server_port} با نام کاربری «{username}» موفق بود."))
+            self.after(0, lambda: messagebox.showinfo("اتصال موفق", "اتصال و ورود به سرور SMTP با موفقیت انجام شد."))
+        except Exception as e:
+            self.after(0, lambda e=e: self.log_line(f"❌ خطا در اتصال آزمایشی: {e}"))
+            self.after(0, lambda e=e: messagebox.showerror("خطا در اتصال", str(e)))
+        finally:
+            self.after(0, lambda: self.test_btn.configure(state="normal", text="🔌 تست اتصال SMTP"))
+
     def start_sending(self):
         if self._is_sending:
             return
@@ -437,7 +668,7 @@ class EmailSenderApp(ctk.CTk):
             return
         self._is_sending = True
         self.send_btn.configure(state="disabled", text="در حال ارسال...")
-        self.set_progress(0)
+        self.set_progress(0, 0)
         threading.Thread(target=self._send_worker, daemon=True).start()
 
     def _finish_sending(self):
@@ -461,26 +692,9 @@ class EmailSenderApp(ctk.CTk):
 
         server_host = self.smtp_server.get().strip()
         server_port = int(self.smtp_port.get())
-        username_ui = self.smtp_user.get().strip()
-        if not username_ui and self.use_system_username.get():
-            try:
-                username_ui = os.getlogin()
-                self.after(0, lambda u=username_ui: self.log_line(f"نام کاربری سیستم استفاده شد: {u}"))
-            except Exception:
-                username_ui = ""
-
-        saved_pass = None
-        if username_ui:
-            saved_pass = get_saved_password(username_ui)
-
-        password_ui = self.smtp_pass.get().strip()
-        if saved_pass:
-            username = username_ui
-            password = saved_pass
-            self.after(0, lambda: self.log_line("رمز از Windows Credential Manager خوانده شد."))
-        else:
-            username = username_ui
-            password = password_ui
+        username, password, saved_pass, info_lines = self._lookup_credentials()
+        for line in info_lines:
+            self.after(0, lambda l=line: self.log_line(l))
 
         if not username:
             self.after(0, lambda: self.log_line("نام کاربری SMTP در دسترس نیست."))
@@ -534,7 +748,7 @@ class EmailSenderApp(ctk.CTk):
                 errors += 1
                 self.after(0, lambda em=to_email, e=e: self.log_line(f"خطا در ارسال به {em}: {e}"))
 
-            self.after(0, lambda i=idx: self.set_progress(i / total if total else 1.0))
+            self.after(0, lambda i=idx: self.set_progress(i, total))
 
             if self.delay.get() > 0:
                 time.sleep(self.delay.get())
@@ -544,7 +758,21 @@ class EmailSenderApp(ctk.CTk):
         self.after(0, lambda: messagebox.showinfo("پایان", f"ارسال کامل شد.\nموفق: {sent} | خطا: {errors} از {total}"))
         self.after(0, self._finish_sending)
 
+    def _on_close(self):
+        save_settings({
+            "smtp_server": self.smtp_server.get(),
+            "smtp_port": self.smtp_port.get(),
+            "smtp_user": self.smtp_user.get(),
+            "use_system_username": self.use_system_username.get(),
+            "save_cred": self.save_cred.get(),
+            "mode": self.mode.get(),
+        })
+        self.destroy()
+
 
 if __name__ == "__main__":
+    load_bundled_fonts()
+    import atexit
+    atexit.register(unload_bundled_fonts)
     app = EmailSenderApp()
     app.mainloop()

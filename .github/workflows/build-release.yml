@@ -59,6 +59,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          # بدون این خط، تگ روی برنچ پیش‌فرض ساخته می‌شود نه روی کامیتی که بیلد شده است
+          target_commitish: ${{ github.sha }}
           files: dist/MassMailSender.exe
           name: "Mass Mail Sender ${{ steps.version.outputs.tag }}"
           body: |

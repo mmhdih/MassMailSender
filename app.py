@@ -50,7 +50,7 @@ except Exception:
     keyring = None
 
 APP_NAME = "Mass Mail Sender"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 BRAND_LINE = "Powered By HajMehdi"
 SERVICE_NAME = "email_sender_smtp_app"
 

@@ -50,7 +50,7 @@ except Exception:
     keyring = None
 
 APP_NAME = "Mass Mail Sender"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 BRAND_LINE = "Powered By HajMehdi"
 SERVICE_NAME = "email_sender_smtp_app"
 
@@ -64,15 +64,16 @@ def resource_path(relative_path: str) -> str:
     return os.path.join(base_path, relative_path)
 
 
-# ---------------- فونت اختصاصی (شبنم) ----------------
+# ---------------- فونت اختصاصی (وزیرمتن) ----------------
 
-FONT_FAMILY = "Shabnam"
-_BUNDLED_FONT_FILES = ["Shabnam.ttf", "Shabnam-Medium.ttf", "Shabnam-Bold.ttf", "Shabnam-Light.ttf"]
+FONT_FAMILY = "Vazirmatn"
+_BUNDLED_FONT_FILES = ["Vazirmatn-Regular.ttf", "Vazirmatn-Medium.ttf",
+                       "Vazirmatn-Bold.ttf", "Vazirmatn-Light.ttf"]
 _loaded_font_paths = []
 
 
 def load_bundled_fonts():
-    """فونت شبنم را به‌صورت خصوصی (بدون نصب روی سیستم) برای این پردازش بار می‌کند (فقط ویندوز)."""
+    """فونت وزیرمتن را به‌صورت خصوصی (بدون نصب روی سیستم) برای این پردازش بار می‌کند (فقط ویندوز)."""
     if sys.platform != "win32":
         return
     try:

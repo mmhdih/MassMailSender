@@ -55,7 +55,7 @@
 | 📥 | **دانلود قالب آماده** | دکمه‌ی دانلود مستقیم قالب Word و Excel از داخل برنامه، برای شروع سریع‌تر |
 | 💾 | **به‌خاطرسپاری تنظیمات** | سرور/پورت/نام‌کاربری SMTP و حالت اتچمنت بین اجراهای مختلف برنامه حفظ می‌شوند (رمز عبور هرگز) |
 | 🧹 | **پاک‌سازی گزارش** | دکمه‌ی یک‌کلیکه برای خالی کردن پنل گزارش قبل از یک ارسال جدید |
-| 🔤 | **فونت اختصاصی شبنم** | تایپوگرافی فارسی خوانا و یکدست با فونت متن‌باز شبنم، بدون نیاز به نصب روی سیستم |
+| 🔤 | **فونت اختصاصی وزیرمتن** | تایپوگرافی فارسی خوانا و یکدست با فونت متن‌باز [وزیرمتن](https://github.com/rastikerdar/vazirmatn)، بدون نیاز به نصب روی سیستم |
 
 ---
 
@@ -169,7 +169,7 @@ pyinstaller --onefile --windowed --icon assets/app_icon.ico --add-data "assets;a
 
 - **Python 3.11+**
 - **CustomTkinter** — رابط کاربری مدرن و اپل‌مانند
-- **فونت شبنم** — تایپوگرافی فارسی، به‌صورت خصوصی و بدون نیاز به نصب بارگذاری می‌شود
+- **فونت وزیرمتن** — تایپوگرافی فارسی، به‌صورت خصوصی و بدون نیاز به نصب بارگذاری می‌شود
 - **pandas / openpyxl** — پردازش فایل Excel
 - **python-docx** — خواندن فایل Word
 - **keyring** — ذخیره‌سازی امن رمز عبور
@@ -179,7 +179,7 @@ pyinstaller --onefile --windowed --icon assets/app_icon.ico --add-data "assets;a
 
 ## 🙏 اعتبارها
 
-- فونت **[شبنم](https://github.com/rastikerdar/shabnam-font)** اثر Saber Rastikerdar، تحت لایسنس SIL Open Font License 1.1 (فایل کامل لایسنس در `assets/fonts/SHABNAM-LICENSE.txt` موجود است).
+- فونت **[وزیرمتن](https://github.com/rastikerdar/vazirmatn)** (نسخه ۳۳.۰.۳) اثر Saber Rastikerdar، تحت لایسنس SIL Open Font License 1.1 (فایل کامل لایسنس در `assets/fonts/VAZIRMATN-LICENSE.txt` موجود است).
 
 ---
 
